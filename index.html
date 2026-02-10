@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rack Planner · Rust + WebAssembly</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <main>
+    <header>
+      <h1>rack <span class="accent">//</span> planner</h1>
+      <p class="subtitle">Server power &amp; cost budget — computed in Rust via WebAssembly</p>
+    </header>
+
+    <!-- ── Inputs ────────────────────────────── -->
+    <section class="card">
+      <h2>Hardware</h2>
+
+      <div class="field">
+        <label for="servers">Server Count</label>
+        <div class="input-wrap">
+          <input id="servers" type="number" min="1" max="500" step="1" value="10" />
+          <span class="suffix">units</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="ru">Rack Units per Server</label>
+        <div class="input-wrap">
+          <input id="ru" type="number" min="1" max="42" step="1" value="2" />
+          <span class="suffix">U</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="watts">Power per Server</label>
+        <div class="input-wrap">
+          <input id="watts" type="number" min="0" max="5000" step="10" value="500" />
+          <span class="suffix">W</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Facility</h2>
+
+      <div class="field">
+        <label for="pue">Power Usage Effectiveness (PUE)</label>
+        <div class="input-wrap">
+          <input id="pue" type="number" min="1.0" max="3.0" step="0.05" value="1.20" />
+          <span class="suffix">×</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="kwh">Electricity Rate</label>
+        <div class="input-wrap">
+          <span class="prefix">$</span>
+          <input id="kwh" type="number" min="0" max="1" step="0.01" value="0.10" />
+          <span class="suffix">/ kWh</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Calculate Button ──────────────────── -->
+    <button class="btn-calculate" id="calc-btn">Calculate</button>
+
+    <!-- ── Results ───────────────────────────── -->
+    <section class="card results" id="results" hidden>
+      <h2>Deployment Summary</h2>
+
+      <div class="grid">
+        <div class="metric">
+          <span class="metric-value" id="out-racks">—</span>
+          <span class="metric-label">Racks (42U)</span>
+        </div>
+        <div class="metric">
+          <span class="metric-value" id="out-util">—</span>
+          <span class="metric-label">Utilization</span>
+        </div>
+        <div class="metric">
+          <span class="metric-value" id="out-ru">—</span>
+          <span class="metric-label">Total RU</span>
+        </div>
+        <div class="metric">
+          <span class="metric-value" id="out-power">—</span>
+          <span class="metric-label">IT Power</span>
+        </div>
+        <div class="metric">
+          <span class="metric-value" id="out-eff-power">—</span>
+          <span class="metric-label">Effective (PUE)</span>
+        </div>
+        <div class="metric">
+          <span class="metric-value" id="out-cost-ru">—</span>
+          <span class="metric-label">$/RU/mo</span>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="cost-row">
+        <span class="cost-label">Monthly Cost</span>
+        <span class="cost-value" id="out-monthly">—</span>
+      </div>
+      <div class="cost-row primary">
+        <span class="cost-label">Annual Cost</span>
+        <span class="cost-value" id="out-annual">—</span>
+      </div>
+    </section>
+
+    <!-- ── Rack Visual ───────────────────────── -->
+    <section class="card" id="rack-section" hidden>
+      <h2>Rack Visualization</h2>
+      <div class="rack-visual" id="rack-visual"></div>
+      <p class="rack-legend">
+        <span class="swatch filled"></span> Occupied &nbsp;
+        <span class="swatch empty"></span> Available
+      </p>
+    </section>
+
+    <footer>
+      <p>Built with <code>wasm-bindgen</code> · Hardware meets software</p>
+    </footer>
+  </main>
+
+  <!-- ── WASM bootstrap ──────────────────────── -->
+  <script type="module">
+    import init, {
+      total_rack_units,
+      rack_utilization,
+      racks_required,
+      total_power_kw,
+      effective_power_kw,
+      monthly_cost,
+      annual_cost,
+      cost_per_ru_month,
+    } from "./pkg/profit_webassembly.js";
+
+    async function boot() {
+      await init();
+
+      const $ = (id) => document.getElementById(id);
+
+      const inputs = {
+        servers: $("servers"),
+        ru:      $("ru"),
+        watts:   $("watts"),
+        pue:     $("pue"),
+        kwh:     $("kwh"),
+      };
+
+      function update() {
+        const s   = parseFloat(inputs.servers.value) || 0;
+        const ru  = parseFloat(inputs.ru.value)      || 0;
+        const w   = parseFloat(inputs.watts.value)    || 0;
+        const pue = parseFloat(inputs.pue.value)      || 1;
+        const kwh = parseFloat(inputs.kwh.value)      || 0;
+
+        // Computed via Rust / WASM
+        const totalRU    = total_rack_units(s, ru);
+        const util       = rack_utilization(s, ru);
+        const racks      = racks_required(s, ru);
+        const itPower    = total_power_kw(s, w);
+        const effPower   = effective_power_kw(s, w, pue);
+        const mo         = monthly_cost(s, w, pue, kwh);
+        const yr         = annual_cost(s, w, pue, kwh);
+        const perRU      = cost_per_ru_month(s, ru, w, pue, kwh);
+
+        $("out-racks").textContent     = racks.toFixed(0);
+        $("out-util").textContent      = util.toFixed(1) + "%";
+        $("out-ru").textContent        = totalRU.toFixed(0) + " U";
+        $("out-power").textContent     = itPower.toFixed(2) + " kW";
+        $("out-eff-power").textContent = effPower.toFixed(2) + " kW";
+        $("out-cost-ru").textContent   = "$" + perRU.toFixed(2);
+        $("out-monthly").textContent   = "$" + mo.toFixed(2);
+        $("out-annual").textContent    = "$" + yr.toFixed(2);
+
+        // Flag over-capacity
+        $("out-util").classList.toggle("warn", util > 100);
+
+        // Show results & rack sections
+        $("results").hidden      = false;
+        $("rack-section").hidden = false;
+
+        // ── Mini rack diagram ──
+        drawRack(totalRU);
+      }
+
+      function drawRack(usedRU) {
+        const container = $("rack-visual");
+        container.innerHTML = "";
+
+        const totalSlots = 42;
+        const filled = Math.min(Math.round(usedRU), totalSlots);
+
+        for (let i = totalSlots; i >= 1; i--) {
+          const slot = document.createElement("div");
+          slot.className = "rack-slot" + (i <= filled ? " occupied" : "");
+          slot.title = i + "U";
+          container.appendChild(slot);
+        }
+      }
+
+      // Calculate on button click
+      $("calc-btn").addEventListener("click", update);
+    }
+
+    boot().catch(console.error);
+  </script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+/target
+# Include pkg/ for deployment (wasm-pack output)
+!/pkg/
+!/pkg/**

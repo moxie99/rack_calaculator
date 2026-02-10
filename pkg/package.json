@@ -1,0 +1,15 @@
+{
+  "name": "profit-webassembly",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "profit_webassembly_bg.wasm",
+    "profit_webassembly.js",
+    "profit_webassembly.d.ts"
+  ],
+  "main": "profit_webassembly.js",
+  "types": "profit_webassembly.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
